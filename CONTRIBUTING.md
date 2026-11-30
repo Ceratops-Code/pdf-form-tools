@@ -31,9 +31,10 @@ Ceratops owns the artifact directory and receipt. The runner owns and removes
 its `.pdf-package-check-*` diagnostic scratch on exit, including failure.
 
 Install passes the recorded wheel to `scripts/deploy_local_package.py`. That
-helper runs in the target PC Python, checks wheel identity before installation,
-and reads installed version and wheel checksum afterward. Matching installed
-state makes a repeated call a no-op. It never rebuilds or creates source snapshots.
+helper runs through the Windows launcher `py -3.14`, checks wheel identity before
+installation, and reads installed version and wheel origin afterward. That origin
+must name the immutable accepted-wheel path. Matching installed state makes a
+repeated call a no-op. It never rebuilds or creates source snapshots.
 
 GitHub shipping merges the source changes. Publishing to PyPI is a separate,
 explicit Publish action. Its release helper checks the version and remote tag,

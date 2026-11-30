@@ -217,10 +217,9 @@ def test_local_deploy_installs_the_recorded_wheel(
     with zipfile.ZipFile(wheel, "w") as archive:
         archive.writestr("pdf_form_tools-2.4.1.dist-info/METADATA",
                          "Name: pdf-form-tools\nVersion: 2.4.1\n")
-    digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
     installed = Mock()
     installed.version = "2.4.1"
-    installed.read_text.return_value = json.dumps({"archive_info": {"hashes": {"sha256": digest}}})
+    installed.read_text.return_value = json.dumps({"url": wheel.as_uri(), "archive_info": {}})
     distribution = Mock(side_effect=local_deployer.importlib.metadata.PackageNotFoundError)
     monkeypatch.setattr(local_deployer.importlib.metadata, "distribution", distribution)
     monkeypatch.setattr(local_deployer, "REPOSITORY_ROOT", repository)
@@ -298,7 +297,8 @@ def test_local_deploy_rejects_installed_version_mismatch(
         {"deliverables.packages.pdf-form-tools": [str(wheel)]})]
     assert local_deployer.main(arguments) == local_deployer.INTERNAL_ERROR
     assert json.loads(capsys.readouterr().out) == {
-        "stage": "installed-state", "exit_code": local_deployer.INTERNAL_ERROR,
+        "stage": "installed-state", "target_interpreter": sys.executable,
+        "exit_code": local_deployer.INTERNAL_ERROR,
         "detail": "expected 2.4.1, found 2.3.0",
     }
     assert run.call_count == 1

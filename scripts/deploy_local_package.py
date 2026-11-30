@@ -1,14 +1,13 @@
 """Install the lifecycle's accepted wheel into the running PC Python.
 
 SDLC supplies --accepted-artifacts. Wheel metadata is checked before changing
-the interpreter. Installed version and the PEP 610 wheel digest prove current
+the interpreter. Installed version and the PEP 610 wheel origin prove current
 state, so fresh calls after interruption repeat only an unmet installation.
 No snapshot or recovery record is created. The target does not need pip.
 """
 
 from __future__ import annotations
 
-import hashlib
 import importlib.metadata
 import json
 import pathlib
@@ -136,20 +135,20 @@ def deploy_local_package(accepted_artifacts: Mapping[str, object]) -> None:
             raise ValueError("wheel distribution differs from the package project")
         if metadata["Version"] != expected_version:
             raise ValueError("wheel version differs from the package project")
-        with wheel.open("rb") as stream:
-            digest = hashlib.file_digest(stream, "sha256").hexdigest()
     except (OSError, ValueError, zipfile.BadZipFile) as error:
         raise DeployFailure("artifact", INTERNAL_ERROR, f"{type(error).__name__}: {error}") from error
     try:
         installed = importlib.metadata.distribution(name)
     except importlib.metadata.PackageNotFoundError:
         installed = None
+    # The accepted wheel path is immutable in the lifecycle artifact store.
+    # Current uv writes its PEP 610 origin without an archive digest.
     if installed is not None and installed.version == expected_version:
         try:
             direct_url = json.loads(installed.read_text("direct_url.json") or "{}")
         except (ValueError, TypeError):
             direct_url = {}
-        if direct_url.get("archive_info", {}).get("hashes", {}).get("sha256") == digest:
+        if direct_url.get("url") == wheel.as_uri():
             return
     uv = shutil.which("uv")
     if uv is None:
@@ -168,8 +167,8 @@ def deploy_local_package(accepted_artifacts: Mapping[str, object]) -> None:
         direct_url = json.loads(installed.read_text("direct_url.json") or "{}")
     except (ValueError, TypeError) as error:
         raise DeployFailure("installed-state", INTERNAL_ERROR, f"unreadable wheel origin: {error}") from error
-    if direct_url.get("archive_info", {}).get("hashes", {}).get("sha256") != digest:
-        raise DeployFailure("installed-state", INTERNAL_ERROR, "installed wheel digest differs from the accepted wheel")
+    if direct_url.get("url") != wheel.as_uri():
+        raise DeployFailure("installed-state", INTERNAL_ERROR, "installed wheel origin differs from the accepted wheel")
 
 
 def _emit_failure(error: DeployFailure) -> None:
@@ -177,6 +176,7 @@ def _emit_failure(error: DeployFailure) -> None:
         json.dumps(
             {
                 "stage": error.stage,
+                "target_interpreter": sys.executable,
                 "exit_code": error.exit_code,
                 "detail": error.detail,
             },

@@ -7,6 +7,14 @@ repository:
       version-from:
         file: scripts/pyproject.toml
         key: project.requires-python
+    pc-python:
+      executable: py
+      platforms: [windows]
+      version-from:
+        file: package/pyproject.toml
+        key: project.requires-python
+      version:
+        read: [py, '-3.14', --version]
     uv:
       executable: uv
     git:
@@ -180,9 +188,9 @@ deliverables:
             - run: [uv, run, --project, scripts, --locked, python, scripts/validate_repository.py, --package-only, --build-dir, '{artifact_directory}', --build-receipt, '{build_receipt}']
         install:
           requires:
-            tools: [python, uv]
+            tools: [pc-python, uv]
           steps:
-            - run: [python, scripts/deploy_local_package.py, --accepted-artifacts, '{artifacts}']
+            - run: [py, '-3.14', scripts/deploy_local_package.py, --accepted-artifacts, '{artifacts}']
         publish:
           requires:
             tools:

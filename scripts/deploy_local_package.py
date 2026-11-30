@@ -1,23 +1,26 @@
-"""Build and install this package into the running Python interpreter.
+"""Install the lifecycle's accepted wheel into the running PC Python.
 
-The helper snapshots current tracked files into temporary storage, uses ``uv``
-to build one wheel there, installs that exact wheel into ``sys.executable``,
-verifies the installed version, and removes all temporary paths on success or
-failure. The target interpreter does not need to contain ``pip``.
+SDLC supplies --accepted-artifacts. Wheel metadata is checked before changing
+the interpreter. Installed version and the PEP 610 wheel digest prove current
+state, so fresh calls after interruption repeat only an unmet installation.
+No snapshot or recovery record is created. The target does not need pip.
 """
 
 from __future__ import annotations
 
+import hashlib
 import importlib.metadata
 import json
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import tomllib
+import zipfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from email.parser import BytesParser
 
 REPOSITORY_ROOT = pathlib.Path(__file__).resolve().parents[1]
 INTERNAL_ERROR = 2
@@ -32,11 +35,13 @@ class DeployFailure(Exception):
     detail: str
 
 
-def _failure_tail(result: subprocess.CompletedProcess[str]) -> str:
-    """Return bounded subprocess context suitable for the operation runner."""
-
-    lines = (result.stderr or result.stdout or "").splitlines()
-    return "\n".join(lines[-8:]) or "command failed without output"
+def stage_failure_evidence(command: list[str], result: subprocess.CompletedProcess[str]) -> str:
+    """Return both streams and exact argv, with URL credentials removed."""
+    detail = json.dumps({
+        "command": command, "runtime": sys.executable, "exit_code": result.returncode,
+        "stdout": result.stdout or "(empty)", "stderr": result.stderr or "(empty)",
+    })
+    return re.sub(r"(https?://)[^/@\s]+@", r"\1<redacted>@", detail)
 
 
 def _run_stage(
@@ -61,10 +66,12 @@ def _run_stage(
         raise DeployFailure(
             stage,
             INTERNAL_ERROR,
-            f"{type(error).__name__}: {error}",
+            json.dumps({"command": command, "runtime": sys.executable, "exit_code": None,
+                        "stdout": "(empty)", "stderr": "(empty)",
+                        "error": f"{type(error).__name__}: {error}"}),
         ) from error
     if result.returncode:
-        raise DeployFailure(stage, result.returncode, _failure_tail(result))
+        raise DeployFailure(stage, result.returncode, stage_failure_evidence(command, result))
     return result
 
 
@@ -82,57 +89,6 @@ def _resolved_repository() -> pathlib.Path:
             "source", INTERNAL_ERROR, "repository root is not a directory"
         )
     return resolved
-
-
-def _copy_tracked_source(
-    repository_root: pathlib.Path,
-    destination: pathlib.Path,
-) -> None:
-    """Copy current tracked file contents into an isolated build tree."""
-
-    listing = _run_stage(
-        "source",
-        ["git", "ls-files", "-z"],
-        cwd=repository_root,
-    )
-    try:
-        destination.mkdir(parents=True, exist_ok=False)
-    except OSError as error:
-        raise DeployFailure(
-            "source", INTERNAL_ERROR, f"could not create source snapshot: {error}"
-        ) from error
-    for value in listing.stdout.split("\0"):
-        if not value:
-            continue
-        relative = pathlib.PurePosixPath(value)
-        if relative.is_absolute() or ".." in relative.parts:
-            raise DeployFailure("source", INTERNAL_ERROR, "unsafe tracked path")
-        source = repository_root.joinpath(*relative.parts)
-        try:
-            resolved_source = source.resolve(strict=True)
-            resolved_source.relative_to(repository_root)
-        except (OSError, RuntimeError, ValueError) as error:
-            raise DeployFailure(
-                "source",
-                INTERNAL_ERROR,
-                f"unreadable tracked path: {relative.as_posix()}",
-            ) from error
-        if not resolved_source.is_file():
-            raise DeployFailure(
-                "source",
-                INTERNAL_ERROR,
-                f"tracked path is not a file: {relative.as_posix()}",
-            )
-        target = destination.joinpath(*relative.parts)
-        try:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(resolved_source, target)
-        except OSError as error:
-            raise DeployFailure(
-                "source",
-                INTERNAL_ERROR,
-                f"could not copy tracked path: {relative.as_posix()}",
-            ) from error
 
 
 def _project_identity(repository_root: pathlib.Path) -> tuple[str, str]:
@@ -159,72 +115,61 @@ def _project_identity(repository_root: pathlib.Path) -> tuple[str, str]:
     return name, version
 
 
-def deploy_local_package() -> None:
-    """Build, install, and verify one wheel in the running Python interpreter."""
-
+def deploy_local_package(accepted_artifacts: Mapping[str, object]) -> None:
+    """Install only the selected wheel; fresh calls converge from package metadata."""
     repository_root = _resolved_repository()
     name, expected_version = _project_identity(repository_root)
+    supplied = accepted_artifacts.get("deliverables.packages.pdf-form-tools")
+    if not isinstance(supplied, list) or len(supplied) != 1 or not isinstance(supplied[0], str):
+        raise DeployFailure("artifact", INTERNAL_ERROR, "expected one accepted wheel")
+    wheel = pathlib.Path(supplied[0])
+    if not wheel.is_absolute():
+        wheel = repository_root / wheel
+    try:
+        wheel = wheel.resolve(strict=True)
+        with zipfile.ZipFile(wheel) as archive:
+            metadata_files = [item for item in archive.namelist() if item.endswith(".dist-info/METADATA")]
+            if len(metadata_files) != 1:
+                raise ValueError("wheel must have one distribution metadata record")
+            metadata = BytesParser().parsebytes(archive.read(metadata_files[0]))
+        if str(metadata["Name"]).replace("_", "-").casefold() != name.replace("_", "-").casefold():
+            raise ValueError("wheel distribution differs from the package project")
+        if metadata["Version"] != expected_version:
+            raise ValueError("wheel version differs from the package project")
+        with wheel.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    except (OSError, ValueError, zipfile.BadZipFile) as error:
+        raise DeployFailure("artifact", INTERNAL_ERROR, f"{type(error).__name__}: {error}") from error
+    try:
+        installed = importlib.metadata.distribution(name)
+    except importlib.metadata.PackageNotFoundError:
+        installed = None
+    if installed is not None and installed.version == expected_version:
+        try:
+            direct_url = json.loads(installed.read_text("direct_url.json") or "{}")
+        except (ValueError, TypeError):
+            direct_url = {}
+        if direct_url.get("archive_info", {}).get("hashes", {}).get("sha256") == digest:
+            return
     uv = shutil.which("uv")
     if uv is None:
         raise DeployFailure("prerequisite", INTERNAL_ERROR, "uv is unavailable")
+    _run_stage("install", [
+        uv, "pip", "install", "--python", sys.executable, "--reinstall", "--no-deps", str(wheel),
+    ], cwd=repository_root)
     try:
-        with tempfile.TemporaryDirectory(prefix="pdf-form-tools-deploy-") as temporary:
-            temporary_root = pathlib.Path(temporary)
-            source_dir = temporary_root / "source"
-            output_dir = temporary_root / "wheel"
-            _copy_tracked_source(repository_root, source_dir)
-            output_dir.mkdir()
-            _run_stage(
-                "build",
-                [
-                    uv,
-                    "build",
-                    "--wheel",
-                    "--out-dir",
-                    str(output_dir),
-                    "package",
-                ],
-                cwd=source_dir,
-            )
-            wheels = sorted(output_dir.glob("*.whl"))
-            if len(wheels) != 1:
-                raise DeployFailure(
-                    "artifact",
-                    INTERNAL_ERROR,
-                    f"expected one wheel, found {len(wheels)}",
-                )
-            _run_stage(
-                "install",
-                [
-                    uv,
-                    "pip",
-                    "install",
-                    "--python",
-                    sys.executable,
-                    "--reinstall",
-                    "--no-deps",
-                    str(wheels[0]),
-                ],
-                cwd=repository_root,
-            )
-            try:
-                installed_version = importlib.metadata.version(name)
-            except importlib.metadata.PackageNotFoundError as error:
-                raise DeployFailure(
-                    "verify", INTERNAL_ERROR, f"installed distribution not found: {name}"
-                ) from error
-            if installed_version != expected_version:
-                raise DeployFailure(
-                    "verify",
-                    INTERNAL_ERROR,
-                    f"expected {expected_version}, found {installed_version}",
-                )
-    except DeployFailure:
-        raise
-    except OSError as error:
-        raise DeployFailure(
-            "temporary", INTERNAL_ERROR, f"temporary cleanup failed: {error}"
-        ) from error
+        installed = importlib.metadata.distribution(name)
+    except importlib.metadata.PackageNotFoundError as error:
+        raise DeployFailure("installed-state", INTERNAL_ERROR, f"installed distribution not found: {name}") from error
+    if installed.version != expected_version:
+        raise DeployFailure("installed-state", INTERNAL_ERROR,
+                            f"expected {expected_version}, found {installed.version}")
+    try:
+        direct_url = json.loads(installed.read_text("direct_url.json") or "{}")
+    except (ValueError, TypeError) as error:
+        raise DeployFailure("installed-state", INTERNAL_ERROR, f"unreadable wheel origin: {error}") from error
+    if direct_url.get("archive_info", {}).get("hashes", {}).get("sha256") != digest:
+        raise DeployFailure("installed-state", INTERNAL_ERROR, "installed wheel digest differs from the accepted wheel")
 
 
 def _emit_failure(error: DeployFailure) -> None:
@@ -244,12 +189,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Deploy locally and emit only ``OK`` or one compact failure object."""
 
     arguments = list(sys.argv[1:] if argv is None else argv)
-    if arguments:
-        error = DeployFailure("arguments", INTERNAL_ERROR, "no arguments are accepted")
-        _emit_failure(error)
-        return error.exit_code
     try:
-        deploy_local_package()
+        if len(arguments) != 2 or arguments[0] != "--accepted-artifacts":
+            raise DeployFailure("arguments", INTERNAL_ERROR, "--accepted-artifacts JSON is required")
+        try:
+            artifacts = json.loads(arguments[1])
+        except ValueError as error:
+            raise DeployFailure("arguments", INTERNAL_ERROR, f"invalid artifact mapping: {error}") from error
+        if not isinstance(artifacts, Mapping):
+            raise DeployFailure("arguments", INTERNAL_ERROR, "artifact mapping must be an object")
+        deploy_local_package(artifacts)
     except DeployFailure as error:
         _emit_failure(error)
         return error.exit_code if error.exit_code > 0 else 1

@@ -20,17 +20,26 @@ success or compact JSON identifying the failed stage and evidence file.
 
 ## Releases
 
-Document the release in `CHANGELOG.md` and set the next semantic version in
-`package/pyproject.toml` through the lifecycle version decision before promotion. `.ceratops/sdlc/sdlc.yml` owns release preflight,
-publication orchestration, artifact identity, and local deployment. Ship runs
-preflight before its first remote mutation and rejects an existing PyPI version
-or a conflicting remote tag. After merge and synchronization, the release helper's
-`--trigger-release` mode pushes the exact synchronized commit to its `v<version>`
-tag and waits for `.github/workflows/publish-pypi.yml`. That workflow publishes
-with PyPI trusted publishing, then creates the public GitHub Release from the
-matching changelog entry using `--github-actions-release`. Local orchestration
-verifies both published results before ship runs the local-only `deploy`
-operation. The workflow filename remains bound to the existing PyPI publisher.
+Package metadata lives in `package/pyproject.toml`. The lifecycle helper owns
+version changes during promotion. Record public release notes in `CHANGELOG.md`.
+
+`.ceratops/sdlc/sdlc.yml` declares source checks, tests, Build, Install and Publish.
+Build invokes `scripts/validate_repository.py` with `--build-receipt` and its
+allocated artifact directory. It creates one wheel in that directory's `dist/`
+subfolder, checks it with Twine, and writes the builder receipt only on success.
+Ceratops owns the artifact directory and receipt. The runner owns and removes
+its `.pdf-package-check-*` diagnostic scratch on exit, including failure.
+
+Install passes the recorded wheel to `scripts/deploy_local_package.py`. That
+helper runs in the target PC Python, checks wheel identity before installation,
+and reads installed version and wheel checksum afterward. Matching installed
+state makes a repeated call a no-op. It never rebuilds or creates source snapshots.
+
+GitHub shipping merges the source changes. Publishing to PyPI is a separate,
+explicit Publish action. Its release helper checks the version and remote tag,
+then `--trigger-release` dispatches `.github/workflows/publish-pypi.yml` on the
+version tag. That workflow uses PyPI trusted publishing and creates the matching
+GitHub Release. Its filename remains bound to the existing PyPI publisher.
 
 ## Pull requests
 

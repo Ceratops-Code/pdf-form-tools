@@ -16,39 +16,6 @@ repository:
   actions:
     pre-build-checks:
       check-groups:
-        pdf-form-tools-validator:
-          requires:
-            tools:
-              - uv
-              - python
-          validation-tools:
-            - pdf-form-tools-validator
-          check-results:
-            result-owner: operation
-            product-inputs:
-              - package/src/**
-              - package/pyproject.toml
-              - README.md
-              - LICENSE
-              - package/LICENSE
-            check-inputs:
-              - .ceratops/sdlc/sdlc.yml
-              - scripts/pyproject.toml
-              - scripts/validate_repository.py
-              - package/pyproject.toml
-            dependencies:
-              - scripts/uv.lock
-            environment:
-              - UV_OFFLINE
-              - UV_PYTHON
-              - UV_PYTHON_PREFERENCE
-              - UV_INDEX
-              - UV_DEFAULT_INDEX
-            tools:
-              - uv
-              - python
-          steps:
-            - run: [uv, run, --project, scripts, --locked, python, scripts/validate_repository.py, --package-only]
         actionlint:
           requires:
             tools:
@@ -190,6 +157,10 @@ deliverables:
         file: "package/pyproject.toml"
         field: "project.version"
       root-dir: package
+      additional-source-files:
+        - scripts/validate_repository.py
+        - scripts/pyproject.toml
+        - scripts/uv.lock
       project: package/pyproject.toml
       build-after: []
       artifact:
@@ -199,12 +170,19 @@ deliverables:
         filename-pattern: pdf_form_tools-*.whl
       actions:
         build:
+          parameters: [version, artifact_directory]
+          result-schema: ceratops-builder-output
           requires:
             tools:
               - python
               - uv
           steps:
-            - run: [uv, run, --project, scripts, --locked, python, -m, build, --installer, uv, --outdir, dist, package]
+            - run: [uv, run, --project, scripts, --locked, python, scripts/validate_repository.py, --package-only, --build-dir, '{artifact_directory}', --build-receipt, '{build_receipt}']
+        install:
+          requires:
+            tools: [python, uv]
+          steps:
+            - run: [python, scripts/deploy_local_package.py, --accepted-artifacts, '{artifacts}']
         publish:
           requires:
             tools:

@@ -5,19 +5,18 @@ import tomllib
 from pathlib import Path
 
 import numpy as np
+import pdf_form_tools
+import pdf_form_tools.pdf_form_overlay as overlay
 import pytest
+from pdf_form_tools import Rect, detect_guided_slots
 from PIL import Image, ImageDraw
 from pypdf import PdfReader
 from reportlab.pdfgen import canvas
 
-import pdf_form_tools
-import pdf_form_tools.pdf_form_overlay as overlay
-from pdf_form_tools import Rect, detect_guided_slots
-
 
 def test_package_import_does_not_write_to_stdout() -> None:
     repository = Path(__file__).resolve().parents[1]
-    environment = {**os.environ, "PYTHONPATH": str(repository / "src")}
+    environment = {**os.environ, "PYTHONPATH": str(repository / "package" / "src")}
     result = subprocess.run(
         [sys.executable, "-c", "import pdf_form_tools"],
         cwd=repository,
@@ -34,7 +33,7 @@ def test_package_import_does_not_write_to_stdout() -> None:
 
 def test_pymupdf_dependency_supports_modern_module_name() -> None:
     repository = Path(__file__).resolve().parents[1]
-    with (repository / "pyproject.toml").open("rb") as project_file:
+    with (repository / "package" / "pyproject.toml").open("rb") as project_file:
         dependencies = tomllib.load(project_file)["project"]["dependencies"]
 
     assert "pymupdf>=1.24.3" in dependencies

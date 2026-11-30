@@ -96,8 +96,8 @@ def test_commands_use_isolated_artifacts_and_preserve_paths_with_spaces(
     assert exit_code == 0
     assert capsys.readouterr().out == "OK\n"
     assert [call.args[0] for call in run.call_args_list] == [
-        [sys.executable, "-m", "ruff", "check", "."],
-        [sys.executable, "-m", "build", "--outdir", str(build_dir)],
+        [sys.executable, "-m", "ruff", "check", ".", "--config", "package/pyproject.toml"],
+        [sys.executable, "-m", "build", "--outdir", str(build_dir), "package"],
         [
             sys.executable,
             "-m",
@@ -211,7 +211,8 @@ def test_local_deploy_builds_and_installs_exact_temporary_wheel(
 ) -> None:
     repository = tmp_path / "repository with spaces"
     repository.mkdir()
-    (repository / "pyproject.toml").write_text(
+    (repository / "package").mkdir()
+    (repository / "package" / "pyproject.toml").write_text(
         '[project]\nname = "pdf-form-tools"\nversion = "2.4.1"\n',
         encoding="utf-8",
     )
@@ -228,7 +229,7 @@ def test_local_deploy_builds_and_installs_exact_temporary_wheel(
         nonlocal source_dir, output_dir, wheel
         if command == ["git", "ls-files", "-z"]:
             return subprocess.CompletedProcess(
-                command, 0, stdout="pyproject.toml\0", stderr=""
+                command, 0, stdout="package/pyproject.toml\0", stderr=""
             )
         if len(command) > 2 and command[1:3] == ["build", "--wheel"]:
             source_dir = Path(kwargs["cwd"])
@@ -236,7 +237,7 @@ def test_local_deploy_builds_and_installs_exact_temporary_wheel(
             wheel = output_dir / "pdf_form_tools-2.4.1-py3-none-any.whl"
             wheel.write_text("wheel", encoding="utf-8")
             (source_dir / "build").mkdir()
-            (source_dir / "src" / "pdf_form_tools.egg-info").mkdir(parents=True)
+            (source_dir / "package" / "src" / "pdf_form_tools.egg-info").mkdir(parents=True)
         return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
 
     run = Mock(side_effect=successful_run)
@@ -255,7 +256,7 @@ def test_local_deploy_builds_and_installs_exact_temporary_wheel(
             "--wheel",
             "--out-dir",
             str(output_dir),
-            ".",
+            "package",
         ],
         [
             uv,
@@ -284,7 +285,7 @@ def test_local_deploy_builds_and_installs_exact_temporary_wheel(
     assert not output_dir.exists()
     assert not source_dir.exists()
     assert not (repository / "build").exists()
-    assert not (repository / "src" / "pdf_form_tools.egg-info").exists()
+    assert not (repository / "package" / "src" / "pdf_form_tools.egg-info").exists()
     installed_version.assert_called_once_with("pdf-form-tools")
 
 
@@ -293,7 +294,8 @@ def test_local_deploy_rejects_missing_wheel_before_install(
 ) -> None:
     repository = tmp_path / "repository"
     repository.mkdir()
-    (repository / "pyproject.toml").write_text(
+    (repository / "package").mkdir()
+    (repository / "package" / "pyproject.toml").write_text(
         '[project]\nname = "pdf-form-tools"\nversion = "2.4.1"\n',
         encoding="utf-8",
     )
@@ -305,7 +307,7 @@ def test_local_deploy_rejects_missing_wheel_before_install(
     def successful_run(command: list[str], **kwargs) -> subprocess.CompletedProcess:
         if command == ["git", "ls-files", "-z"]:
             return subprocess.CompletedProcess(
-                command, 0, stdout="pyproject.toml\0", stderr=""
+                command, 0, stdout="package/pyproject.toml\0", stderr=""
             )
         return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
 
@@ -326,7 +328,8 @@ def test_local_deploy_rejects_installed_version_mismatch(
 ) -> None:
     repository = tmp_path / "repository"
     repository.mkdir()
-    (repository / "pyproject.toml").write_text(
+    (repository / "package").mkdir()
+    (repository / "package" / "pyproject.toml").write_text(
         '[project]\nname = "pdf-form-tools"\nversion = "2.4.1"\n',
         encoding="utf-8",
     )
@@ -338,7 +341,7 @@ def test_local_deploy_rejects_installed_version_mismatch(
     def successful_run(command: list[str], **kwargs) -> subprocess.CompletedProcess:
         if command == ["git", "ls-files", "-z"]:
             return subprocess.CompletedProcess(
-                command, 0, stdout="pyproject.toml\0", stderr=""
+                command, 0, stdout="package/pyproject.toml\0", stderr=""
             )
         if len(command) > 2 and command[1:3] == ["build", "--wheel"]:
             output_dir = Path(command[command.index("--out-dir") + 1])
@@ -367,7 +370,8 @@ def test_local_deploy_rejects_installed_version_mismatch(
 def _configure_release_project(tmp_path: Path, monkeypatch) -> Path:
     repository = tmp_path / "release repository with spaces"
     repository.mkdir()
-    (repository / "pyproject.toml").write_text(
+    (repository / "package").mkdir()
+    (repository / "package" / "pyproject.toml").write_text(
         '[project]\nname = "pdf-form-tools"\nversion = "2.2.0"\n'
         '[project.urls]\n'
         'Repository = "https://github.com/ceratops-code/pdf-form-tools"\n',

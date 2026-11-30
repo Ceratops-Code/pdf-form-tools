@@ -52,7 +52,7 @@ where = ["src"]
 include = ["pdf_form_tools*"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["../tests"]
 pythonpath = ["src"]
 
 [tool.ruff]

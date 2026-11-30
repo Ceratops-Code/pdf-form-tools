@@ -26,16 +26,16 @@ repository:
           check-results:
             result-owner: operation
             product-inputs:
-              - src/**
-              - pyproject.toml
+              - package/src/**
+              - package/pyproject.toml
               - README.md
               - LICENSE
-              - MANIFEST.in
+              - package/LICENSE
             check-inputs:
               - .ceratops/sdlc/sdlc.yml
               - scripts/pyproject.toml
               - scripts/validate_repository.py
-              - pyproject.toml
+              - package/pyproject.toml
             dependencies:
               - scripts/uv.lock
             environment:
@@ -98,7 +98,7 @@ repository:
             check-inputs:
               - .ceratops/sdlc/sdlc.yml
               - scripts/pyproject.toml
-              - pyproject.toml
+              - package/pyproject.toml
               - .gitignore
               - '**/.gitignore'
             dependencies:
@@ -111,7 +111,7 @@ repository:
               - uv
               - python
           steps:
-            - run: [uv, run, --project, scripts, --locked, python, -m, ruff, check, ., --config, pyproject.toml]
+            - run: [uv, run, --project, scripts, --locked, python, -m, ruff, check, ., --config, package/pyproject.toml]
         mypy:
           requires:
             tools:
@@ -154,7 +154,7 @@ repository:
                 - scripts/pyproject.toml
                 - --explicit-package-bases
                 - scripts
-                - src
+                - package/src
         tests:
           requires:
             tools:
@@ -169,7 +169,7 @@ repository:
                 - --locked
                 - --with=pytest
                 - --with-editable
-                - .
+                - package
                 - python
                 - scripts/run-tests.py
                 - --temporary-root
@@ -187,10 +187,10 @@ deliverables:
   packages:
     pdf-form-tools:
       version:
-        file: "pyproject.toml"
+        file: "package/pyproject.toml"
         field: "project.version"
-      root-dir: src/pdf_form_tools
-      project: pyproject.toml
+      root-dir: package
+      project: package/pyproject.toml
       build-after: []
       artifact:
         type: python-wheel
@@ -204,7 +204,7 @@ deliverables:
               - python
               - uv
           steps:
-            - run: [uv, run, --project, scripts, --locked, python, -m, build, --installer, uv, --outdir, dist, --report, '{build_receipt}']
+            - run: [uv, run, --project, scripts, --locked, python, -m, build, --installer, uv, --outdir, dist, package]
         publish:
           requires:
             tools:

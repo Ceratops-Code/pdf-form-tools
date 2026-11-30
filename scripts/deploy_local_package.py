@@ -136,19 +136,19 @@ def _copy_tracked_source(
 
 
 def _project_identity(repository_root: pathlib.Path) -> tuple[str, str]:
-    """Read the static distribution name and version from ``pyproject.toml``."""
+    """Read the static distribution name and version from ``package/pyproject.toml``."""
 
     try:
-        with (repository_root / "pyproject.toml").open("rb") as stream:
+        with (repository_root / "package" / "pyproject.toml").open("rb") as stream:
             value = tomllib.load(stream)
     except (OSError, tomllib.TOMLDecodeError) as error:
         raise DeployFailure(
-            "metadata", INTERNAL_ERROR, f"could not read pyproject.toml: {error}"
+            "metadata", INTERNAL_ERROR, f"could not read package/pyproject.toml: {error}"
         ) from error
     project = value.get("project")
     if not isinstance(project, Mapping):
         raise DeployFailure(
-            "metadata", INTERNAL_ERROR, "pyproject.toml has no project table"
+            "metadata", INTERNAL_ERROR, "package/pyproject.toml has no project table"
         )
     name = project.get("name")
     version = project.get("version")
@@ -182,7 +182,7 @@ def deploy_local_package() -> None:
                     "--wheel",
                     "--out-dir",
                     str(output_dir),
-                    ".",
+                    "package",
                 ],
                 cwd=source_dir,
             )

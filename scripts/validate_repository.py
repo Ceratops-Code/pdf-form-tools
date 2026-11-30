@@ -88,7 +88,7 @@ def run_validation(build_dir: Path, evidence_path: Path, *, package_only: bool =
             return INTERNAL_ERROR
 
         commands = (
-            *(() if package_only else (("ruff", [sys.executable, "-m", "ruff", "check", "."]),)),
+            *(() if package_only else (("ruff", [sys.executable, "-m", "ruff", "check", ".", "--config", "package/pyproject.toml"]),)),
             (
                 "build",
                 [
@@ -97,6 +97,7 @@ def run_validation(build_dir: Path, evidence_path: Path, *, package_only: bool =
                     "build",
                     "--outdir",
                     str(build_dir),
+                    "package",
                 ],
             ),
         )

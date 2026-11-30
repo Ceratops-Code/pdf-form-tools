@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -59,8 +60,9 @@ def test_local_beta_reads_tagged_alpha_checks(tmp_path: Path, monkeypatch: pytes
         assert select_build_check_summaries(tmp_path, qualification_level=level, target="native") == []
 
 
+@pytest.mark.parametrize("receipt_mode", [False, True])
 def test_commands_use_isolated_artifacts_and_preserve_paths_with_spaces(
-    tmp_path: Path, monkeypatch, capsys
+    tmp_path: Path, monkeypatch, capsys, receipt_mode: bool
 ) -> None:
     repository = tmp_path / "repository with spaces"
     stale_dist = repository / "dist"
@@ -69,52 +71,49 @@ def test_commands_use_isolated_artifacts_and_preserve_paths_with_spaces(
     stale_artifact.write_text("stale", encoding="utf-8")
     monkeypatch.setattr(validator, "REPOSITORY_ROOT", repository)
 
-    build_dir = tmp_path / "fresh build output"
+    allocation = tmp_path / "fresh build output"
+    build_dir = allocation / "dist" if receipt_mode else allocation
+    receipt = tmp_path / "build receipt.json"
     evidence_path = tmp_path / "validation evidence" / "full output.log"
     wheel = build_dir / "package-1.0-py3-none-any.whl"
     source = build_dir / "package-1.0.tar.gz"
 
     def successful_run(command: list[str], **kwargs) -> subprocess.CompletedProcess:
-        kwargs["stdout"].write(f"output from {command[2]}\n")
         if command[2] == "build":
             wheel.write_text("wheel", encoding="utf-8")
-            source.write_text("source", encoding="utf-8")
-        return subprocess.CompletedProcess(command, 0)
+            if "--wheel" not in command:
+                source.write_text("source", encoding="utf-8")
+        return subprocess.CompletedProcess(command, 0, stdout=f"output from {command[2]}\n", stderr="")
 
     run = Mock(side_effect=successful_run)
     monkeypatch.setattr(validator.subprocess, "run", run)
 
-    exit_code = validator.main(
-        [
-            "--build-dir",
-            str(build_dir),
-            "--evidence-file",
-            str(evidence_path),
-        ]
-    )
-
+    arguments = (["--package-only", "--build-dir", str(allocation),
+                  "--build-receipt", str(receipt)] if receipt_mode else
+                 ["--build-dir", str(build_dir), "--evidence-file", str(evidence_path)])
+    exit_code = validator.main(arguments)
     assert exit_code == 0
     assert capsys.readouterr().out == "OK\n"
-    assert [call.args[0] for call in run.call_args_list] == [
-        [sys.executable, "-m", "ruff", "check", "."],
-        [sys.executable, "-m", "build", "--outdir", str(build_dir)],
-        [
-            sys.executable,
-            "-m",
-            "twine",
-            "check",
-            str(wheel),
-            str(source),
-        ],
+    expected = [
+        *([] if receipt_mode else [[sys.executable, "-m", "ruff", "check", ".", "--config", "package/pyproject.toml"]]),
+        [sys.executable, "-m", "build", *(["--wheel"] if receipt_mode else []),
+         "--outdir", str(build_dir), "package"],
+        [sys.executable, "-m", "twine", "check", str(wheel), *([] if receipt_mode else [str(source)])],
     ]
+    assert [call.args[0] for call in run.call_args_list] == expected
     for call in run.call_args_list:
-        assert call.kwargs["cwd"] == repository
-        assert call.kwargs["stderr"] is subprocess.STDOUT
-        assert call.kwargs["text"] is True
-        assert call.kwargs["check"] is False
-        assert Path(call.kwargs["stdout"].name) == evidence_path
+        assert call.kwargs == {
+            "cwd": repository, "capture_output": True, "text": True,
+            "encoding": "utf-8", "errors": "replace", "check": False,
+        }
     assert str(stale_artifact) not in run.call_args_list[-1].args[0]
-    assert evidence_path.read_text(encoding="utf-8").count("output from") == 3
+    if receipt_mode:
+        accepted = json.loads(receipt.read_text(encoding="utf-8"))
+        assert accepted["status"] == "passed"
+        assert accepted["installationArtifactPath"] == "dist/" + wheel.name
+        assert accepted["artifacts"] == [{"type": "python-wheel", "path": "dist/" + wheel.name}]
+    else:
+        assert evidence_path.read_text(encoding="utf-8").count("output from") == 3
 
 
 def test_failure_is_compact_json_and_stops_later_stages(
@@ -206,168 +205,110 @@ def test_successful_build_without_artifacts_fails_before_twine(
     )
 
 
-def test_local_deploy_builds_and_installs_exact_temporary_wheel(
-    tmp_path: Path, monkeypatch, capsys
+@pytest.mark.parametrize("interruption", [None, "before", "after"])
+def test_local_deploy_installs_the_recorded_wheel(
+    tmp_path: Path, monkeypatch, capsys, interruption: str | None
 ) -> None:
     repository = tmp_path / "repository with spaces"
-    repository.mkdir()
-    (repository / "pyproject.toml").write_text(
-        '[project]\nname = "pdf-form-tools"\nversion = "2.4.1"\n',
-        encoding="utf-8",
-    )
+    (repository / "package").mkdir(parents=True)
+    (repository / "package" / "pyproject.toml").write_text(
+        '[project]\nname = "pdf-form-tools"\nversion = "2.4.1"\n', encoding="utf-8")
+    wheel = tmp_path / "pdf_form_tools-2.4.1-py3-none-any.whl"
+    with zipfile.ZipFile(wheel, "w") as archive:
+        archive.writestr("pdf_form_tools-2.4.1.dist-info/METADATA",
+                         "Name: pdf-form-tools\nVersion: 2.4.1\n")
+    installed = Mock()
+    installed.version = "2.4.1"
+    installed.read_text.return_value = json.dumps({"url": wheel.as_uri(), "archive_info": {}})
+    distribution = Mock(side_effect=local_deployer.importlib.metadata.PackageNotFoundError)
+    monkeypatch.setattr(local_deployer.importlib.metadata, "distribution", distribution)
     monkeypatch.setattr(local_deployer, "REPOSITORY_ROOT", repository)
     uv = str(tmp_path / "uv")
     monkeypatch.setattr(local_deployer.shutil, "which", Mock(return_value=uv))
-    installed_version = Mock(return_value="2.4.1")
-    monkeypatch.setattr(local_deployer.importlib.metadata, "version", installed_version)
-    source_dir: Path | None = None
-    output_dir: Path | None = None
-    wheel: Path | None = None
+    interrupted = False
 
-    def successful_run(command: list[str], **kwargs) -> subprocess.CompletedProcess:
-        nonlocal source_dir, output_dir, wheel
-        if command == ["git", "ls-files", "-z"]:
-            return subprocess.CompletedProcess(
-                command, 0, stdout="pyproject.toml\0", stderr=""
-            )
-        if len(command) > 2 and command[1:3] == ["build", "--wheel"]:
-            source_dir = Path(kwargs["cwd"])
-            output_dir = Path(command[command.index("--out-dir") + 1])
-            wheel = output_dir / "pdf_form_tools-2.4.1-py3-none-any.whl"
-            wheel.write_text("wheel", encoding="utf-8")
-            (source_dir / "build").mkdir()
-            (source_dir / "src" / "pdf_form_tools.egg-info").mkdir(parents=True)
+    def install_run(command: list[str], **kwargs) -> subprocess.CompletedProcess:
+        nonlocal interrupted
+        assert command == [uv, "pip", "install", "--python", sys.executable,
+                           "--reinstall", "--no-deps", str(wheel)]
+        assert kwargs["cwd"] == repository
+        if interruption == "before" and not interrupted:
+            interrupted = True
+            raise KeyboardInterrupt
+        distribution.side_effect = None
+        distribution.return_value = installed
+        if interruption == "after" and not interrupted:
+            interrupted = True
+            raise KeyboardInterrupt
         return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
 
-    run = Mock(side_effect=successful_run)
+    run = Mock(side_effect=install_run)
     monkeypatch.setattr(local_deployer.subprocess, "run", run)
-
-    assert local_deployer.main([]) == 0
-    assert capsys.readouterr().out == "OK\n"
-    assert source_dir is not None
-    assert output_dir is not None
-    assert wheel is not None
-    assert [call.args[0] for call in run.call_args_list] == [
-        ["git", "ls-files", "-z"],
-        [
-            uv,
-            "build",
-            "--wheel",
-            "--out-dir",
-            str(output_dir),
-            ".",
-        ],
-        [
-            uv,
-            "pip",
-            "install",
-            "--python",
-            sys.executable,
-            "--reinstall",
-            "--no-deps",
-            str(wheel),
-        ],
-    ]
-    for call, cwd in zip(
-        run.call_args_list,
-        [repository, source_dir, repository],
-        strict=True,
-    ):
-        assert call.kwargs == {
-            "cwd": cwd,
-            "capture_output": True,
-            "text": True,
-            "encoding": "utf-8",
-            "errors": "replace",
-            "check": False,
-        }
-    assert not output_dir.exists()
-    assert not source_dir.exists()
+    arguments = ["--accepted-artifacts", json.dumps(
+        {"deliverables.packages.pdf-form-tools": [str(wheel)]})]
+    if interruption:
+        with pytest.raises(KeyboardInterrupt):
+            local_deployer.main(arguments)
+    for _repeat in range(2):
+        assert local_deployer.main(arguments) == 0
+        assert capsys.readouterr().out == "OK\n"
+    assert run.call_count == (2 if interruption == "before" else 1)
+    assert wheel.exists()
     assert not (repository / "build").exists()
-    assert not (repository / "src" / "pdf_form_tools.egg-info").exists()
-    installed_version.assert_called_once_with("pdf-form-tools")
 
 
 def test_local_deploy_rejects_missing_wheel_before_install(
     tmp_path: Path, monkeypatch, capsys
 ) -> None:
     repository = tmp_path / "repository"
-    repository.mkdir()
-    (repository / "pyproject.toml").write_text(
-        '[project]\nname = "pdf-form-tools"\nversion = "2.4.1"\n',
-        encoding="utf-8",
-    )
+    (repository / "package").mkdir(parents=True)
+    (repository / "package" / "pyproject.toml").write_text(
+        '[project]\nname = "pdf-form-tools"\nversion = "2.4.1"\n', encoding="utf-8")
     monkeypatch.setattr(local_deployer, "REPOSITORY_ROOT", repository)
-    monkeypatch.setattr(
-        local_deployer.shutil, "which", Mock(return_value=str(tmp_path / "uv"))
-    )
-
-    def successful_run(command: list[str], **kwargs) -> subprocess.CompletedProcess:
-        if command == ["git", "ls-files", "-z"]:
-            return subprocess.CompletedProcess(
-                command, 0, stdout="pyproject.toml\0", stderr=""
-            )
-        return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
-
-    run = Mock(side_effect=successful_run)
+    run = Mock()
     monkeypatch.setattr(local_deployer.subprocess, "run", run)
-
-    assert local_deployer.main([]) == local_deployer.INTERNAL_ERROR
-    assert json.loads(capsys.readouterr().out) == {
-        "stage": "artifact",
-        "exit_code": local_deployer.INTERNAL_ERROR,
-        "detail": "expected one wheel, found 0",
-    }
-    assert run.call_count == 2
+    arguments = ["--accepted-artifacts", json.dumps({"deliverables.packages.pdf-form-tools": []})]
+    assert local_deployer.main(arguments) == local_deployer.INTERNAL_ERROR
+    failure = json.loads(capsys.readouterr().out)
+    assert failure["stage"] == "artifact"
+    assert failure["detail"] == "expected one accepted wheel"
+    run.assert_not_called()
 
 
 def test_local_deploy_rejects_installed_version_mismatch(
     tmp_path: Path, monkeypatch, capsys
 ) -> None:
     repository = tmp_path / "repository"
-    repository.mkdir()
-    (repository / "pyproject.toml").write_text(
-        '[project]\nname = "pdf-form-tools"\nversion = "2.4.1"\n',
-        encoding="utf-8",
-    )
+    (repository / "package").mkdir(parents=True)
+    (repository / "package" / "pyproject.toml").write_text(
+        '[project]\nname = "pdf-form-tools"\nversion = "2.4.1"\n', encoding="utf-8")
+    wheel = tmp_path / "pdf_form_tools-2.4.1-py3-none-any.whl"
+    with zipfile.ZipFile(wheel, "w") as archive:
+        archive.writestr("pdf_form_tools-2.4.1.dist-info/METADATA",
+                         "Name: pdf-form-tools\nVersion: 2.4.1\n")
     monkeypatch.setattr(local_deployer, "REPOSITORY_ROOT", repository)
-    monkeypatch.setattr(
-        local_deployer.shutil, "which", Mock(return_value=str(tmp_path / "uv"))
-    )
-
-    def successful_run(command: list[str], **kwargs) -> subprocess.CompletedProcess:
-        if command == ["git", "ls-files", "-z"]:
-            return subprocess.CompletedProcess(
-                command, 0, stdout="pyproject.toml\0", stderr=""
-            )
-        if len(command) > 2 and command[1:3] == ["build", "--wheel"]:
-            output_dir = Path(command[command.index("--out-dir") + 1])
-            (output_dir / "pdf_form_tools-2.4.1-py3-none-any.whl").write_text(
-                "wheel", encoding="utf-8"
-            )
-        return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
-
-    run = Mock(side_effect=successful_run)
+    monkeypatch.setattr(local_deployer.shutil, "which", Mock(return_value=str(tmp_path / "uv")))
+    installed = Mock()
+    installed.version = "2.3.0"
+    monkeypatch.setattr(local_deployer.importlib.metadata, "distribution", Mock(return_value=installed))
+    run = Mock(return_value=subprocess.CompletedProcess([], 0, stdout="", stderr=""))
     monkeypatch.setattr(local_deployer.subprocess, "run", run)
-    monkeypatch.setattr(
-        local_deployer.importlib.metadata,
-        "version",
-        Mock(return_value="2.3.0"),
-    )
-
-    assert local_deployer.main([]) == local_deployer.INTERNAL_ERROR
+    arguments = ["--accepted-artifacts", json.dumps(
+        {"deliverables.packages.pdf-form-tools": [str(wheel)]})]
+    assert local_deployer.main(arguments) == local_deployer.INTERNAL_ERROR
     assert json.loads(capsys.readouterr().out) == {
-        "stage": "verify",
+        "stage": "installed-state", "target_interpreter": sys.executable,
         "exit_code": local_deployer.INTERNAL_ERROR,
         "detail": "expected 2.4.1, found 2.3.0",
     }
-    assert run.call_count == 3
+    assert run.call_count == 1
 
 
 def _configure_release_project(tmp_path: Path, monkeypatch) -> Path:
     repository = tmp_path / "release repository with spaces"
     repository.mkdir()
-    (repository / "pyproject.toml").write_text(
+    (repository / "package").mkdir()
+    (repository / "package" / "pyproject.toml").write_text(
         '[project]\nname = "pdf-form-tools"\nversion = "2.2.0"\n'
         '[project.urls]\n'
         'Repository = "https://github.com/ceratops-code/pdf-form-tools"\n',

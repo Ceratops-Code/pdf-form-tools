@@ -211,7 +211,7 @@ def execute_check(args: argparse.Namespace, targets: list[str], inherited: list[
     environment["PYTHONPYCACHEPREFIX"] = str(temporary / "python-cache")
     environment["PYTEST_ADDOPTS"] = shlex.join(inherited)
     test_command = [
-        sys.executable, "-m", "pytest", *targets, *without_basetemp(args.pytest_arg),
+        sys.executable, "-m", "pytest", "-c", str(ROOT / "package" / "pyproject.toml"), *targets, *without_basetemp(args.pytest_arg),
     ]
     command = args.probe_command or [
         *test_command,

@@ -7,6 +7,14 @@ repository:
       version-from:
         file: scripts/pyproject.toml
         key: project.requires-python
+    pc-python:
+      executable: py
+      platforms: [windows]
+      version-from:
+        file: package/pyproject.toml
+        key: project.requires-python
+      version:
+        read: [py, '-3.14', --version]
     uv:
       executable: uv
     git:
@@ -16,39 +24,6 @@ repository:
   actions:
     pre-build-checks:
       check-groups:
-        pdf-form-tools-validator:
-          requires:
-            tools:
-              - uv
-              - python
-          validation-tools:
-            - pdf-form-tools-validator
-          check-results:
-            result-owner: operation
-            product-inputs:
-              - src/**
-              - pyproject.toml
-              - README.md
-              - LICENSE
-              - MANIFEST.in
-            check-inputs:
-              - .ceratops/sdlc/sdlc.yml
-              - scripts/pyproject.toml
-              - scripts/validate_repository.py
-              - pyproject.toml
-            dependencies:
-              - scripts/uv.lock
-            environment:
-              - UV_OFFLINE
-              - UV_PYTHON
-              - UV_PYTHON_PREFERENCE
-              - UV_INDEX
-              - UV_DEFAULT_INDEX
-            tools:
-              - uv
-              - python
-          steps:
-            - run: [uv, run, --project, scripts, --locked, python, scripts/validate_repository.py, --package-only]
         actionlint:
           requires:
             tools:
@@ -98,7 +73,7 @@ repository:
             check-inputs:
               - .ceratops/sdlc/sdlc.yml
               - scripts/pyproject.toml
-              - pyproject.toml
+              - package/pyproject.toml
               - .gitignore
               - '**/.gitignore'
             dependencies:
@@ -111,7 +86,7 @@ repository:
               - uv
               - python
           steps:
-            - run: [uv, run, --project, scripts, --locked, python, -m, ruff, check, ., --config, pyproject.toml]
+            - run: [uv, run, --project, scripts, --locked, python, -m, ruff, check, ., --config, package/pyproject.toml]
         mypy:
           requires:
             tools:
@@ -154,7 +129,7 @@ repository:
                 - scripts/pyproject.toml
                 - --explicit-package-bases
                 - scripts
-                - src
+                - package/src
         tests:
           requires:
             tools:
@@ -169,7 +144,7 @@ repository:
                 - --locked
                 - --with=pytest
                 - --with-editable
-                - .
+                - package
                 - python
                 - scripts/run-tests.py
                 - --temporary-root
@@ -187,10 +162,14 @@ deliverables:
   packages:
     pdf-form-tools:
       version:
-        file: "pyproject.toml"
+        file: "package/pyproject.toml"
         field: "project.version"
-      root-dir: src/pdf_form_tools
-      project: pyproject.toml
+      root-dir: package
+      additional-source-files:
+        - scripts/validate_repository.py
+        - scripts/pyproject.toml
+        - scripts/uv.lock
+      project: package/pyproject.toml
       build-after: []
       artifact:
         type: python-wheel
@@ -199,12 +178,19 @@ deliverables:
         filename-pattern: pdf_form_tools-*.whl
       actions:
         build:
+          parameters: [version, artifact_directory]
+          result-schema: ceratops-builder-output
           requires:
             tools:
               - python
               - uv
           steps:
-            - run: [uv, run, --project, scripts, --locked, python, -m, build, --installer, uv, --outdir, dist, --report, '{build_receipt}']
+            - run: [uv, run, --project, scripts, --locked, python, scripts/validate_repository.py, --package-only, --build-dir, '{artifact_directory}', --build-receipt, '{build_receipt}']
+        install:
+          requires:
+            tools: [pc-python, uv]
+          steps:
+            - run: [py, '-3.14', scripts/deploy_local_package.py, --accepted-artifacts, '{artifacts}']
         publish:
           requires:
             tools:

@@ -87,7 +87,7 @@ def _project_identity() -> tuple[str, str, str]:
     """Read the package identity and canonical GitHub repository slug."""
 
     try:
-        with (REPOSITORY_ROOT / "pyproject.toml").open("rb") as project_file:
+        with (REPOSITORY_ROOT / "package" / "pyproject.toml").open("rb") as project_file:
             project = tomllib.load(project_file)["project"]
         name = project["name"]
         version = project["version"]

@@ -27,7 +27,7 @@ jobs:
       - name: Install build tools
         run: python -m pip install --upgrade pip build twine
       - name: Build distributions
-        run: python -m build
+        run: python -m build --outdir dist package
       - name: Check distributions
         run: python -m twine check dist/*
       - name: Attest distributions

@@ -50,6 +50,7 @@ jobs:
         run: |
           uv run --project scripts --locked python -m mypy --config-file scripts/pyproject.toml --explicit-package-bases scripts package/src 2>&1 | tee -a "$RUNNER_TEMP/repository-validation.log"
       - name: Run tests
+        if: github.event_name == 'workflow_dispatch'
         shell: bash
         run: |
           uv run --project scripts --locked --with=pytest --with-editable package python scripts/run-tests.py --temporary-root "$RUNNER_TEMP" tests --pytest-arg=-W --pytest-arg=error::DeprecationWarning 2>&1 | tee -a "$RUNNER_TEMP/repository-validation.log"

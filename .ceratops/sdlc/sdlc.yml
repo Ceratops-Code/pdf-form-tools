@@ -1,4 +1,4 @@
-version: 5
+version: 6
 kind: ceratops-sdlc
 repository:
   tools:
@@ -31,28 +31,26 @@ repository:
               - python
           validation-tools:
             - actionlint
-          check-results:
-            result-owner: operation
-            product-inputs:
+          result-reusal:
+            tracked-files:
               - .github/workflows/*.yml
               - .github/workflows/*.yaml
               - .github/actions/**
-            check-inputs:
-              - .ceratops/sdlc/sdlc.yml
-              - scripts/pyproject.toml
-              - scripts/run-actionlint.py
-              - .github/actionlint.yaml
-              - .github/actionlint.yml
-            dependencies:
-              - scripts/uv.lock
-            environment:
+            tracked-setup-files:
+              - ".ceratops/sdlc/sdlc.yml"
+              - "scripts/pyproject.toml"
+              - "scripts/run-actionlint.py"
+              - ".github/actionlint.yaml"
+              - ".github/actionlint.yml"
+              - required: "scripts/uv.lock"
+            tracked-env-variables:
               - UV_OFFLINE
               - UV_PYTHON
               - UV_PYTHON_PREFERENCE
               - GITHUB_EVENT_NAME
               - GITHUB_EVENT_PATH
               - GITHUB_ACTIONS
-            tools:
+            tracked-tools:
               - uv
               - python
           steps:
@@ -64,25 +62,23 @@ repository:
               - python
           validation-tools:
             - ruff
-          check-results:
-            result-owner: operation
-            product-inputs:
+          result-reusal:
+            tracked-files:
               - '**/*.py'
               - '**/*.pyi'
               - '**/*.ipynb'
-            check-inputs:
-              - .ceratops/sdlc/sdlc.yml
-              - scripts/pyproject.toml
-              - package/pyproject.toml
-              - .gitignore
-              - '**/.gitignore'
-            dependencies:
-              - scripts/uv.lock
-            environment:
+            tracked-setup-files:
+              - ".ceratops/sdlc/sdlc.yml"
+              - "scripts/pyproject.toml"
+              - "package/pyproject.toml"
+              - ".gitignore"
+              - "**/.gitignore"
+              - required: "scripts/uv.lock"
+            tracked-env-variables:
               - UV_OFFLINE
               - UV_PYTHON
               - UV_PYTHON_PREFERENCE
-            tools:
+            tracked-tools:
               - uv
               - python
           steps:
@@ -94,25 +90,23 @@ repository:
               - python
           validation-tools:
             - mypy
-          check-results:
-            result-owner: operation
-            product-inputs:
+          result-reusal:
+            tracked-files:
               - '**/*.py'
               - '**/*.pyi'
               - '**/*.ipynb'
-            check-inputs:
-              - .ceratops/sdlc/sdlc.yml
-              - scripts/pyproject.toml
-              - .gitignore
-              - '**/.gitignore'
-            dependencies:
-              - scripts/uv.lock
-            environment:
+            tracked-setup-files:
+              - ".ceratops/sdlc/sdlc.yml"
+              - "scripts/pyproject.toml"
+              - ".gitignore"
+              - "**/.gitignore"
+              - required: "scripts/uv.lock"
+            tracked-env-variables:
               - UV_OFFLINE
               - UV_PYTHON
               - UV_PYTHON_PREFERENCE
               - MYPYPATH
-            tools:
+            tracked-tools:
               - uv
               - python
           steps:
@@ -186,11 +180,12 @@ deliverables:
               - uv
           steps:
             - run: [uv, run, --project, scripts, --locked, python, scripts/validate_repository.py, --package-only, --build-dir, '{artifact_directory}', --build-receipt, '{build_receipt}']
-        install:
+        deploy:
           requires:
             tools: [pc-python, uv]
+          parameters: [artifacts]
           steps:
-            - run: [py, '-3.14', scripts/deploy_local_package.py, --accepted-artifacts, '{artifacts}']
+            - run: [py, '-3.14', scripts/deploy_local_package.py, --accepted-artifacts, "{{parameters.artifacts}}"]
         publish:
           requires:
             tools:

@@ -1,14 +1,14 @@
 version: 2
 updates:
 - package-ecosystem: pip
-  target-branch: release/local
+  target-branch: integ
   directory: /package
   schedule:
     interval: weekly
   labels:
   - dependencies
 - package-ecosystem: github-actions
-  target-branch: release/local
+  target-branch: integ
   directory: /
   schedule:
     interval: weekly
@@ -20,7 +20,7 @@ updates:
   labels:
   - dependencies
 - package-ecosystem: uv
-  target-branch: release/local
+  target-branch: integ
   directory: /scripts
   schedule:
     interval: weekly

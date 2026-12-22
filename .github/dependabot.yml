@@ -4,14 +4,18 @@ updates:
   target-branch: integ
   directory: /package
   schedule:
-    interval: weekly
+    interval: cron
+    cronjob: "0 6 * * *"
+    timezone: Asia/Jerusalem
   labels:
   - dependencies
 - package-ecosystem: github-actions
   target-branch: integ
   directory: /
   schedule:
-    interval: weekly
+    interval: cron
+    cronjob: "0 6 * * *"
+    timezone: Asia/Jerusalem
   groups:
     codeql-action-version-updates:
       applies-to: version-updates
@@ -23,4 +27,6 @@ updates:
   target-branch: integ
   directory: /scripts
   schedule:
-    interval: weekly
+    interval: cron
+    cronjob: "0 6 * * *"
+    timezone: Asia/Jerusalem

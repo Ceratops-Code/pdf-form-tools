@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.0.6
+
+- Update Docutils to 0.23.1 in the packaging tools to fix TeX and HTML
+  injection in the document writers.
+
 ## 3.0.4
 
 - Unify local deployment, release publication, and artifact identity in

@@ -20,7 +20,7 @@ Run commands from the repository root:
 
 ```bash
 python -m pip install -e "package[dev]"
-python -m ruff check . --config package/pyproject.toml
+python -m ruff check . --config scripts/pyproject.toml
 python scripts/validate_repository.py --package-only --build-dir "$BUILD_DIR" --evidence-file "$EVIDENCE_FILE"
 ```
 

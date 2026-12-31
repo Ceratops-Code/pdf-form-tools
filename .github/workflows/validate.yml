@@ -2,7 +2,7 @@ name: Validate
 permissions:
   contents: read
 jobs:
-  validate-repository:
+  repository-checks:
     if: ${{ !(github.event_name == 'pull_request') || !contains(fromJSON('["dependabot","dependabot[bot]","renovate","renovate[bot]"]'), github.event.pull_request.user.login) }}
     timeout-minutes: 90
     name: validate-repository
@@ -44,7 +44,7 @@ jobs:
       - name: Run Ruff
         shell: bash
         run: |
-          uv run --project scripts --locked python -m ruff check . --config package/pyproject.toml 2>&1 | tee -a "$RUNNER_TEMP/repository-validation.log"
+          uv run --project scripts --locked python -m ruff check . --config scripts/pyproject.toml 2>&1 | tee -a "$RUNNER_TEMP/repository-validation.log"
       - name: Run mypy
         shell: bash
         run: |

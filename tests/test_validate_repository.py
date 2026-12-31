@@ -95,7 +95,7 @@ def test_commands_use_isolated_artifacts_and_preserve_paths_with_spaces(
     assert exit_code == 0
     assert capsys.readouterr().out == "OK\n"
     expected = [
-        *([] if receipt_mode else [[sys.executable, "-m", "ruff", "check", ".", "--config", "package/pyproject.toml"]]),
+        *([] if receipt_mode else [[sys.executable, "-m", "ruff", "check", ".", "--config", "scripts/pyproject.toml"]]),
         [sys.executable, "-m", "build", *(["--wheel"] if receipt_mode else []),
          "--outdir", str(build_dir), "package"],
         [sys.executable, "-m", "twine", "check", str(wheel), *([] if receipt_mode else [str(source)])],

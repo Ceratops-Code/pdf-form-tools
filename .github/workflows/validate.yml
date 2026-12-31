@@ -65,4 +65,5 @@ jobs:
 'on':
   workflow_dispatch: null
   pull_request:
+    branches: [main]
     types: [opened, synchronize, reopened, edited]

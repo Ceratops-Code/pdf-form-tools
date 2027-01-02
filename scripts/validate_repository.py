@@ -97,7 +97,7 @@ def run_validation(
             return INTERNAL_ERROR
 
         commands = (
-            *(() if package_only else (("ruff", [sys.executable, "-m", "ruff", "check", ".", "--config", "package/pyproject.toml"]),)),
+            *(() if package_only else (("ruff", [sys.executable, "-m", "ruff", "check", ".", "--config", "scripts/pyproject.toml"]),)),
             (
                 "build",
                 [

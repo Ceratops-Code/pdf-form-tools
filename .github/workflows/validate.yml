@@ -2,25 +2,29 @@ name: Validate
 permissions:
   contents: read
 jobs:
-  validate-repository:
-    if: ${{ !(github.event_name == 'pull_request') || !contains(fromJSON('["dependabot","dependabot[bot]","renovate","renovate[bot]"]'), github.event.pull_request.user.login) }}
+  release-source:
+    name: validate-release-source
+    if: >-
+      github.base_ref == 'main' &&
+      !contains(fromJSON('["dependabot","dependabot[bot]","renovate","renovate[bot]"]'), github.event.pull_request.user.login)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require integ as the source for main
+        if: github.head_ref != 'integ' || github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo "Open release pull requests from this repository's integ branch."
+          exit 1
+
+  repository-checks:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && github.base_ref == 'main' &&
+      github.head_ref == 'integ' && github.event.pull_request.head.repo.full_name == github.repository &&
+      !contains(fromJSON('["dependabot","dependabot[bot]","renovate","renovate[bot]"]'), github.event.pull_request.user.login))
     timeout-minutes: 90
     name: validate-repository
     runs-on: ubuntu-latest
     steps:
-      - name: Check pull request source for main
-        if: github.event_name == 'pull_request' && github.base_ref == 'main'
-        shell: bash
-        env:
-          PR_HEAD_BRANCH: ${{ github.head_ref }}
-          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          PR_BASE_REPO: ${{ github.repository }}
-        run: |
-          if [[ "$PR_HEAD_BRANCH" != integ || "$PR_HEAD_REPO" != "$PR_BASE_REPO" ]]; then
-            echo "::error::Pull requests to main must come from this repository's integ."
-            exit 1
-          fi
-
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Python
@@ -44,7 +48,7 @@ jobs:
       - name: Run Ruff
         shell: bash
         run: |
-          uv run --project scripts --locked python -m ruff check . --config package/pyproject.toml 2>&1 | tee -a "$RUNNER_TEMP/repository-validation.log"
+          uv run --project scripts --locked python -m ruff check . --config scripts/pyproject.toml 2>&1 | tee -a "$RUNNER_TEMP/repository-validation.log"
       - name: Run mypy
         shell: bash
         run: |
@@ -65,4 +69,5 @@ jobs:
 'on':
   workflow_dispatch: null
   pull_request:
+    branches: [main]
     types: [opened, synchronize, reopened, edited]

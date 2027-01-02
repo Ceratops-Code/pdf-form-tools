@@ -70,7 +70,6 @@ repository:
             tracked-setup-files:
               - ".ceratops/sdlc/sdlc.yml"
               - "scripts/pyproject.toml"
-              - "package/pyproject.toml"
               - ".gitignore"
               - "**/.gitignore"
               - required: "scripts/uv.lock"
@@ -82,7 +81,7 @@ repository:
               - uv
               - python
           steps:
-            - run: [uv, run, --project, scripts, --locked, python, -m, ruff, check, ., --config, package/pyproject.toml]
+            - run: [uv, run, --project, scripts, --locked, python, -m, ruff, check, ., --config, scripts/pyproject.toml]
         mypy:
           requires:
             tools:
